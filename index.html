@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI System Monitor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap');
+
+        body {
+            background-color: #09090b; /* Deep midnight black */
+            color: #ffffff;
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            padding: 40px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .header {
+            width: 100%;
+            max-width: 1000px;
+            margin-bottom: 30px;
+        }
+
+        h1 {
+            font-size: 2.2rem;
+            font-weight: 400;
+            margin: 0;
+            color: #f4f4f5;
+        }
+
+        h1 span {
+            font-weight: 700;
+        }
+
+        /* Container that holds all 3 cards */
+        .dashboard-container {
+            display: flex; /* This is the magic word that puts them side-by-side */
+            gap: 20px; /* Puts a perfect 20px gap between the boxes */
+            margin-bottom: 20px;
+            width: 100%;
+        }
+
+        /* The individual boxes */
+        .card {
+            background-color: #1e1e24; /* Sleek dark mode background */
+            padding: 20px;
+            border-radius: 12px;
+            flex: 1; /* Forces all 3 cards to be exactly the same width! */
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.2); /* Soft professional shadow */
+        }
+
+        /* The title text and colored dot inside the cards */
+        .card-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: #a0a0b0; /* Subtle grey text */
+            font-size: 14px;
+            font-weight: 500;
+            margin-bottom: 15px;
+        }
+
+        /* The large percentage numbers */
+        .value {
+            font-size: 36px;
+            font-weight: bold;
+        }
+
+        /* Accent Colors matching the image */
+        .cpu-val { color: #8b5cf6; } /* Violet */
+        .ram-val { color: #bef264; } /* Neon Green */
+        .critical { color: #ef4444 !important; } /* Red for danger */
+
+        .chart-card {
+            width: 100%;
+            max-width: 1000px;
+            background-color: #18181b;
+            border: 1px solid #27272a;
+            border-radius: 16px;
+            padding: 24px;
+            box-sizing: border-box;
+        }
+
+        .chart-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .chart-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+        }
+
+        #ai-prediction {
+            font-size: 0.9rem;
+            padding: 8px 16px;
+            border-radius: 20px;
+            background-color: #27272a;
+            color: #d4d4d8;
+            font-weight: 600;
+        }
+
+        .ai-warning { background-color: #ef444433 !important; color: #ff8a8a !important; }
+        .ai-stable { background-color: #bef26433 !important; color: #bef264 !important; }
+
+        canvas {
+            max-height: 400px;
+        }
+    </style>
+</head>
+<body>
+
+   <div class="header">
+        <h1>Live <span>System Analytics</span></h1>
+    </div>
+
+    <div class="dashboard-container">
+        
+        <div class="card">
+            <div class="card-header">
+                <div style="width: 10px; height: 10px; border-radius: 50%; background-color: #8b5cf6;"></div>
+                CPU Utilization
+            </div>
+            <div id="cpuText" class="value cpu-val">0%</div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div style="width: 10px; height: 10px; border-radius: 50%; background-color: #bef264;"></div>
+                RAM Allocation
+            </div>
+            <div id="ramText" class="value ram-val">0%</div>
+        </div>
+
+        <div class="card">
+            <div class="card-header">
+                <div style="width: 10px; height: 10px; border-radius: 50%; background-color: #00ced1;"></div>
+                Local Disk (C:)
+            </div>
+            <div id="diskText" class="value" style="color: #00ced1;">0%</div>
+        </div>
+
+    </div>
+   <div id="anomalyAlert" class="card" style="margin-bottom: 20px; display: none; border: 1px solid #ff4a4a; background-color: #2a1a1a;">
+        <div style="color: #ff4a4a; font-weight: bold; display: flex; align-items: center; gap: 10px; font-size: 16px;">
+            ⚠️ SECURITY NOTICE: Abnormal Resource Allocation! Top Memory Hog: 
+            <span id="culpritText" style="color: white; background: red; padding: 4px 8px; border-radius: 4px; font-family: monospace;">Unknown.exe</span>
+        </div>
+    </div>
+
+    <div class="chart-card">
+        <div class="chart-header">
+            <div class="chart-title">Resource Activity by Time</div>
+            <div id="ai-prediction">AI Engine: Initializing...</div>
+        </div>
+        <canvas id="systemChart"></canvas>
+    
+    </div>
+
+    <script>
+        // --- 1. Set up the Chart with the "Loud" Theme ---
+        const ctx = document.getElementById('systemChart').getContext('2d');
+
+        // Create glowing gradients for the lines
+        const cpuGradient = ctx.createLinearGradient(0, 0, 0, 400);
+        cpuGradient.addColorStop(0, 'rgba(139, 92, 246, 0.4)'); // Violet fade
+        cpuGradient.addColorStop(1, 'rgba(139, 92, 246, 0.0)');
+
+        const ramGradient = ctx.createLinearGradient(0, 0, 0, 400);
+        ramGradient.addColorStop(0, 'rgba(190, 242, 100, 0.2)'); // Green fade
+        ramGradient.addColorStop(1, 'rgba(190, 242, 100, 0.0)');
+
+        const systemChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: [], 
+                datasets: [
+                    { 
+                        label: 'CPU Usage (%)', 
+                        borderColor: '#8b5cf6', 
+                        backgroundColor: cpuGradient,
+                        data: [], 
+                        tension: 0.4, // This makes the lines curved!
+                        fill: true,
+                        pointRadius: 0, // Hides the dots unless hovered
+                        pointHoverRadius: 6
+                    },
+                    { 
+                        label: 'RAM Usage (%)', 
+                        borderColor: '#bef264', 
+                        backgroundColor: ramGradient,
+                        data: [], 
+                        tension: 0.4, 
+                        fill: true,
+                        pointRadius: 0,
+                        pointHoverRadius: 6
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: { 
+                    y: { 
+                        min: 0, max: 100,
+                        grid: { color: '#27272a' }, // Subtle grid lines
+                        ticks: { color: '#a1a1aa' }
+                    },
+                    x: {
+                        grid: { display: false }, // Hide vertical grid lines for a cleaner look
+                        ticks: { color: '#a1a1aa' }
+                    }
+                },
+                plugins: {
+                    legend: { display: false } // Hide default legend to use our custom card headers
+                },
+                animation: { duration: 0 } 
+            }
+        });
+
+        // --- 2. Linear Regression Math ---
+        function predictExhaustion(timeArr, ramArr) {
+            let n = timeArr.length;
+            if (n < 5) return null;
+            
+            let sumX = 0, sumY = 0, sumXY = 0, sumX2 = 0;
+            for (let i = 0; i < n; i++) {
+                sumX += timeArr[i];
+                sumY += ramArr[i];
+                sumXY += timeArr[i] * ramArr[i];
+                sumX2 += timeArr[i] * timeArr[i];
+            }
+            
+            let denominator = (n * sumX2 - sumX * sumX);
+            if (denominator === 0) return null;
+            
+            let m = (n * sumXY - sumX * sumY) / denominator;
+            let c = (sumY - m * sumX) / n;
+            
+            if (m <= 0) return -1; 
+            return (100 - c) / m;
+        }
+
+        // --- 3. Fetch Data from CSV ---
+        // --- 3. Fetch Data from CSV ---
+        async function fetchAndUpdate() {
+            try {
+                // 1. Force the browser to bypass the cache
+                const response = await fetch('system_log.csv?nocache=' + new Date().getTime());
+                
+                // 2. NEW ALARM: Did the browser actually find the file?
+                const aiEl = document.getElementById('ai-prediction');
+                if (!response.ok) {
+                    aiEl.innerText = `❌ ERROR: Browser cannot find CSV (Status ${response.status})`;
+                    aiEl.className = "ai-warning";
+                    return;
+                }
+
+                const text = await response.text();
+                const rows = text.trim().split('\n'); 
+                
+                // 3. NEW ALARM: Is the file empty?
+                if (rows.length <= 1) {
+                    aiEl.innerText = "⚠️ CSV found, but waiting for C program to write data...";
+                    aiEl.className = "ai-warning";
+                    return;
+                }
+
+                let timeDataForMath = [], timeDataForChart = [], cpuData = [], ramData = [];
+                const recentRows = rows.slice(1).slice(-20); // Get actual data
+
+             let spikeDetected = false;
+                let latestCulprit = "Unknown"; // Stores the name of the bad app
+
+                recentRows.forEach(row => {
+                    const columns = row.split(',');
+                    // Extended to 6 columns to catch the text string at the end!
+                    if (columns.length >= 6) {
+                        const timeVal = parseInt(columns[0]);
+                        const cpuVal = parseInt(columns[1]);
+                        const ramVal = parseInt(columns[2]);
+                        const diskVal = parseInt(columns[3]);
+                        const anomalyVal = parseInt(columns[4]); 
+                        const culpritVal = columns[5].trim(); // New 6th data point (The Name!)
+                        
+                        if (!isNaN(timeVal) && !isNaN(cpuVal) && !isNaN(ramVal) && !isNaN(diskVal)) {
+                            timeDataForMath.push(timeVal);        
+                            timeDataForChart.push(timeVal + 's'); 
+                            cpuData.push(cpuVal);
+                            ramData.push(ramVal);
+                            
+                            document.getElementById('diskText').innerText = diskVal + '%';
+                            
+                            if (anomalyVal === 1) {
+                                spikeDetected = true;
+                                if (culpritVal && culpritVal !== "None") {
+                                    latestCulprit = culpritVal; // Save the name to display
+                                }
+                            }
+                        }
+                    }
+                });
+
+                // Display handler
+                const alertBanner = document.getElementById('anomalyAlert');
+                if (spikeDetected) {
+                    alertBanner.style.display = 'block';
+                    // Pushes the name of the bad app into the red box
+                    document.getElementById('culpritText').innerText = latestCulprit + ".exe";
+                } else {
+                    alertBanner.style.display = 'none';
+                }
+                // 4. NEW ALARM: Did the parsing fail?
+                if (cpuData.length === 0) {
+                     aiEl.innerText = "❌ ERROR: Data in CSV is corrupted or unreadable.";
+                     aiEl.className = "ai-warning";
+                     return;
+                }
+
+                const currentCPU = cpuData[cpuData.length - 1];
+                const currentRAM = ramData[ramData.length - 1];
+
+                // Update UI text
+                const cpuEl = document.getElementById('cpuText');
+                const ramEl = document.getElementById('ramText');
+                cpuEl.innerText = currentCPU + '%';
+                ramEl.innerText = currentRAM + '%';
+
+                cpuEl.className = currentCPU > 85 ? 'value critical' : 'value cpu-val';
+                ramEl.className = currentRAM > 85 ? 'value critical' : 'value ram-val';
+
+                // Update Chart
+                systemChart.data.labels = timeDataForChart;
+                systemChart.data.datasets[0].data = cpuData;
+                systemChart.data.datasets[1].data = ramData;
+                systemChart.update();
+
+                // Run AI Prediction using the PURE NUMBERS
+                const timeStr = predictExhaustion(timeDataForMath, ramData);
+                
+                if (timeStr === null) {
+                    aiEl.innerText = "AI: Gathering history...";
+                    aiEl.className = "";
+                } else if (timeStr === -1) {
+                    aiEl.innerText = "AI: System Stable";
+                    aiEl.className = "ai-stable";
+                } else {
+                    aiEl.innerText = `⚠️ AI: RAM Exhaustion in ${timeStr.toFixed(1)}s`;
+                    aiEl.className = "ai-warning";
+                }
+
+            } catch (error) {
+                // If it completely crashes, print the error to the screen
+                const aiEl = document.getElementById('ai-prediction');
+                aiEl.innerText = "❌ CRASH: " + error.message;
+                aiEl.className = "ai-warning";
+            }
+        }
+        setInterval(fetchAndUpdate, 1000);
+    </script>
+</body>
+</html>
